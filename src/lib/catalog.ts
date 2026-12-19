@@ -224,7 +224,7 @@ export const STYLES: StyleDef[] = [
       { id: "f-sleepy", en: "Sleepy lo-fi chill", ru: "Сонный лоу-фай" },
     ],
     leads: ["rhodes", "wurli", "felt-piano", "jazz-gtr", "nylon", "vibes", "kalimba", "music-box", "clean-gtr", "flute", "celesta", "bells"],
-    drums: ["swing-lofi", "swing-lofi", "felt-brush", "snaps", "rim-hat", "triphop"],
+    drums: ["swing-lofi", "brush-ride", "felt-brush", "snaps", "rim-hat", "triphop"],
     basses: ["round-electric", "upright", "finger-bass", "fretless"],
   },
 ];
