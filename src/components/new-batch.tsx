@@ -5,12 +5,13 @@ import { useMemo, useState } from "react";
 import {
   DAYPARTS, DRUMS, STYLES, ZONES, bassRu, leadRu, subgenreRu, type DaypartId, type StyleId, type ZoneId,
 } from "@/lib/catalog";
+import { affordableTracks, canLaunch, estimateCredits, estimateSummary, fmtCredits, fmtShare, verdictLabel } from "@/lib/credits";
 import { fmtClock, fmtHuman } from "@/lib/format";
 import type { LintIssue, PlannedTrack } from "@/lib/promptgen";
 import type { AppSettings } from "@/lib/types";
 import { api } from "./api";
 import { FolderPicker } from "./folder-picker";
-import { Modal, SlotChips, Spinner, StyleChip, copyText, cx, useToast } from "./ui";
+import { Modal, ProgressBar, SlotChips, Spinner, StyleChip, copyText, cx, useToast } from "./ui";
 
 type PreviewItem = PlannedTrack & { code: string; lint: LintIssue[] };
 
@@ -21,17 +22,18 @@ function toggle<T>(arr: T[], v: T): T[] {
 }
 
 export function NewBatchModal({
-  settings, credits, avgDuration, onClose, onCreated, onSettingsChange,
+  settings, credits, avgDuration, engineMode, onClose, onCreated, onSettingsChange,
 }: {
   settings: AppSettings;
   credits: number | null;
   avgDuration: number | null;
+  engineMode: string;
   onClose: () => void;
   onCreated: (batch: { id: number; number: number }) => void;
   onSettingsChange: (patch: Partial<AppSettings>) => Promise<void>;
 }) {
   const toast = useToast();
-  const [count, setCount] = useState(20);
+  const [count, setCount] = useState(10);
   const [styles, setStyles] = useState<StyleId[]>([]);
   const [zones, setZones] = useState<ZoneId[]>([]);
   const [dayparts, setDayparts] = useState<DaypartId[]>([]);
@@ -43,6 +45,7 @@ export function NewBatchModal({
   const [seed, setSeed] = useState<number | null>(null);
   const [pickFolder, setPickFolder] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [serverBlock, setServerBlock] = useState<string | null>(null);
 
   const params = () => ({ count, styles, zones, dayparts, vocalShare: vocalShare / 100, allowNoDrums });
 
@@ -76,13 +79,43 @@ export function NewBatchModal({
       toast(`Партия ${created.number} запущена: ${items.length} композиций`);
       onCreated(created);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Не удалось создать партию", "err");
+      // Сервер мог отказать (409), даже если в форме оценка была зелёной —
+      // например, кредиты потратила другая вкладка. Причину показываем целиком.
+      const msg = e instanceof Error ? e.message : "Не удалось создать партию";
+      setServerBlock(msg);
+      toast(msg, "err");
       setBusy(false);
     }
   };
 
   const est = (n: number) => n * (avgDuration ?? settings.expectedDurationSec);
-  const creditsNeed = (items.length || count) * settings.creditsPerTrack;
+
+  // Демо-движок ничего не списывает — оценка обязана это учитывать, иначе она врёт.
+  const demo = engineMode === "demo" || settings.engine === "demo";
+  const estCredits = useMemo(
+    () =>
+      estimateCredits({
+        tracks: items.length || count,
+        perTrack: settings.creditsPerTrack,
+        monthly: settings.creditsMonthly,
+        remaining: credits,
+        demo,
+      }),
+    [items.length, count, settings.creditsPerTrack, settings.creditsMonthly, credits, demo],
+  );
+  const verdictClass =
+    estCredits.verdict === "ok"
+      ? "border-emerald-400/40 text-emerald-300"
+      : estCredits.verdict === "tight"
+        ? "border-amber-400/40 text-amber-200"
+        : estCredits.verdict === "over"
+          ? "border-red-400/40 text-red-300"
+          : "text-slate-400";
+  const barColor =
+    estCredits.verdict === "over" ? "#f87171" : estCredits.verdict === "tight" ? "#fbbf24" : "#e8b563";
+  const gate = canLaunch(estCredits);
+  const maxTracks = affordableTracks(estCredits);
+  const canTrim = gate.blocked && maxTracks != null && maxTracks > 0 && maxTracks < items.length;
   const lintBad = useMemo(() => items.filter((i) => i.lint.some((l) => l.level === "error")).length, [items]);
 
   return (
@@ -100,8 +133,10 @@ export function NewBatchModal({
           step === 1 ? (
             <>
               <span className="mr-auto text-xs text-slate-400">
-                ≈ {creditsNeed.toLocaleString("ru-RU")} кредитов
-                {credits != null ? <> из {credits.toLocaleString("ru-RU")} доступных</> : null} · объём эфира ≈ {fmtHuman(est(count))}
+                ≈ {fmtCredits(estCredits.total)} кредитов
+                {estCredits.percentOfMonthly != null ? <> · {fmtShare(estCredits.percentOfMonthly)} лимита</> : null}
+                {estCredits.verdict === "over" ? <> · <span className="text-red-300">не хватает {fmtCredits(estCredits.shortfall)}</span></> : null}
+                {" · "}объём эфира ≈ {fmtHuman(est(count))}
               </span>
               <button className="btn" onClick={onClose}>Отмена</button>
               <button className="btn btn-primary" onClick={() => preview(true)} disabled={busy}>
@@ -121,7 +156,12 @@ export function NewBatchModal({
               >
                 <Copy size={15} /> Копировать все
               </button>
-              <button className="btn btn-primary" onClick={launch} disabled={busy || !items.length}>
+              <button
+                className="btn btn-primary"
+                onClick={launch}
+                disabled={busy || !items.length || gate.blocked}
+                title={gate.blocked ? gate.reason : undefined}
+              >
                 {busy ? <Spinner /> : <Rocket size={16} />} Запустить генерацию ({items.length})
               </button>
             </>
@@ -194,6 +234,32 @@ export function NewBatchModal({
 
             <div className="flex flex-col gap-5">
               <section className="card-flat p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="label">Кредиты на партию</div>
+                  <span className={cx("chip", verdictClass)}>{verdictLabel(estCredits)}</span>
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-2xl font-semibold tabular-nums">{fmtCredits(estCredits.total)}</span>
+                  <span className="text-xs text-slate-400">
+                    {estCredits.percentOfMonthly != null
+                      ? <>из {fmtCredits(estCredits.monthly)} в месяц · {fmtShare(estCredits.percentOfMonthly)}</>
+                      : "месячный лимит не задан"}
+                  </span>
+                </div>
+                <ProgressBar className="mt-2" value={Math.min(1, estCredits.percentOfMonthly ?? 0)} color={barColor} />
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">{estimateSummary(estCredits)}</p>
+                {gate.blocked ? (
+                  <p className="mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-red-300">
+                    <AlertTriangle size={12} className="mt-0.5 flex-none" /> Запуск будет заблокирован, пока кредитов не хватает.
+                    {maxTracks != null && maxTracks > 0 ? <> Влезет максимум {maxTracks}.</> : null}
+                  </p>
+                ) : null}
+                {estCredits.remaining != null ? (
+                  <p className="mt-1 text-xs text-slate-500">Доступно на аккаунте сейчас: <b className="text-slate-300">{fmtCredits(estCredits.remaining)}</b></p>
+                ) : null}
+              </section>
+
+              <section className="card-flat p-4">
                 <div className="label mb-2">Вокал и ударные</div>
                 <div className="flex items-center gap-3">
                   <input type="range" className="flex-1" min={0} max={40} step={5} value={vocalShare} onChange={(e) => setVocalShare(Number(e.target.value))} />
@@ -228,12 +294,44 @@ export function NewBatchModal({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
+            {gate.blocked ? (
+              <div className="card-flat border-red-400/40 p-3 text-xs leading-relaxed text-red-200">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={14} className="mt-0.5 flex-none" />
+                  <div>
+                    <b>Запуск заблокирован.</b> {gate.reason}
+                    {canTrim ? (
+                      <button className="btn btn-sm ml-2" onClick={() => { setItems(items.slice(0, maxTracks)); setServerBlock(null); }}>
+                        Оставить {maxTracks}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+            {serverBlock ? (
+              <div className="card-flat border-red-400/40 p-3 text-xs leading-relaxed text-red-200">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={14} className="mt-0.5 flex-none" />
+                  <div>
+                    <b>Сервер не разрешил запуск.</b> {serverBlock}
+                  </div>
+                  <button className="icon-btn ml-auto" title="Скрыть" onClick={() => setServerBlock(null)}><X size={14} /></button>
+                </div>
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center gap-3 text-sm text-slate-300">
               <span>
                 Оценка объёма эфира: <b className="text-amber-200">{fmtClock(est(items.length))}</b> ({fmtHuman(est(items.length))})
               </span>
               <span className="text-slate-500">·</span>
-              <span>Кредиты ≈ <b>{(items.length * settings.creditsPerTrack).toLocaleString("ru-RU")}</b></span>
+              <span>
+                Кредиты ≈ <b className={estCredits.verdict === "over" ? "text-red-300" : undefined}>{fmtCredits(estCredits.total)}</b>
+                {estCredits.percentOfMonthly != null ? <> · {fmtShare(estCredits.percentOfMonthly)} лимита</> : null}
+              </span>
+              {estCredits.verdict === "over" ? (
+                <span className="chip border-red-400/40 text-red-300"><AlertTriangle size={12} /> не хватит {fmtCredits(estCredits.shortfall)}</span>
+              ) : null}
               {lintBad ? (
                 <span className="chip border-red-400/40 text-red-300"><AlertTriangle size={12} /> замечаний к промптам: {lintBad}</span>
               ) : (

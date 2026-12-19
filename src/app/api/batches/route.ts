@@ -1,6 +1,7 @@
 import { DAYPART_BY_ID, STYLE_BY_ID, ZONE_BY_ID, type DaypartId, type StyleId, type ZoneId } from "@/lib/catalog";
 import { lintPrompt, type BatchParams } from "@/lib/promptgen";
 import { createBatch, previewBatch } from "@/lib/server/batches";
+import { checkLaunchCredits } from "@/lib/server/credit-guard";
 import { errMessage, fail, json, readBody } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
@@ -41,8 +42,15 @@ export async function POST(req: Request) {
         })),
       });
     }
+    // Запрет на запуск без кредитов: до создания партии, чтобы не оставлять мусор в БД.
+    const tracks = Array.isArray(body.items) && body.items.length ? body.items.length : params.count;
+    const check = await checkLaunchCredits(tracks);
+    if (check.blocked) {
+      return json({ error: check.reason, blocked: true, estimate: check.estimate }, 409);
+    }
+
     const created = await createBatch({ params, items: body.items });
-    return json(created, 201);
+    return json({ ...created, estimate: check.estimate }, 201);
   } catch (e) {
     return fail(errMessage(e), 500);
   }

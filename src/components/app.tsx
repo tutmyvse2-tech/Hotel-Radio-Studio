@@ -391,6 +391,7 @@ function Shell() {
           settings={state.settings}
           credits={credits}
           avgDuration={state.totals.avgDurationSec}
+          engineMode={state.engine.mode}
           onClose={() => setShowNew(false)}
           onSettingsChange={saveSettings}
           onCreated={(b) => {
