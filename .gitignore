@@ -1,0 +1,46 @@
+# зависимости
+node_modules/
+.pnp
+.pnp.*
+
+# сборка Next.js
+.next/
+out/
+build/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+
+# окружение и секреты
+.env
+.env.*
+!.env.example
+
+# база и локальные данные
+*.sqlite
+pgdata/
+
+# музыка и экспорт — генерируются локально, в репозитории им не место
+music/
+HotelRadio/
+exports/
+playlists/
+*.wav
+*.mp3
+*.m4a
+*.flac
+
+# служебное
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+.vercel/
+.turbo/
+
+# редакторы
+.vscode/
+.idea/
