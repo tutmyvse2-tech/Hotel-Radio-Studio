@@ -1,0 +1,69 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      # сборке нужен DATABASE_URL: во время build Next собирает конфигурацию роутов.
+      # Реальное подключение к базе на этом шаге не происходит.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app_db
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Типы
+        run: npm run typecheck
+
+      - name: Сборка
+        run: npm run build
+
+      - name: Линтер
+        run: npm run lint
+
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: .env не попал в репозиторий
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "ОШИБКА: .env закоммичен"; exit 1
+          fi
+          echo "ok"
+
+      - name: node_modules и музыка не попали в репозиторий
+        run: |
+          bad=$(git ls-files | grep -E "^(node_modules/|\.next/)|\.(wav|mp3|m4a|flac)$" || true)
+          if [ -n "$bad" ]; then
+            echo "ОШИБКА: в репозитории лишние файлы:"; echo "$bad"; exit 1
+          fi
+          echo "ok"
+
+      - name: Обязательные файлы на месте
+        run: |
+          for f in README.md LICENSE .gitignore .env.example package-lock.json; do
+            test -s "$f" || { echo "нет $f"; exit 1; }
+          done
+          echo "ok"
+
+      - name: В коде нет похожих на токены строк
+        run: |
+          if grep -rInE "(sk-[A-Za-z0-9]{16,}|Bearer [A-Za-z0-9:_-]{20,})" --include="*.ts" --include="*.tsx" src/ ; then
+            echo "ОШИБКА: похоже на утёкший токен"; exit 1
+          fi
+          echo "ok"
