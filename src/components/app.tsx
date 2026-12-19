@@ -37,23 +37,29 @@ function Shell() {
   const toast = useToast();
   const player = usePlayer();
   const playerRef = useRef(player);
-  playerRef.current = player;
+  useEffect(() => {
+    playerRef.current = player;
+  }, [player]);
 
   const [state, setState] = useState<StateDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [selectedBatch, setSelectedBatch] = useState<number | null>(null);
   const [tracks, setTracks] = useState<TrackDTO[]>([]);
-  const [loadingTracks, setLoadingTracks] = useState(true);
+  // срез, к которому относятся данные в tracks — из него выводится и «загружается», и видимость
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [detail, setDetail] = useState<TrackDTO | null>(null);
   const [account, setAccount] = useState<FmusicAccount | null>(null);
   const initialized = useRef(false);
 
   const tabRef = useRef(tab);
-  tabRef.current = tab;
+  useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
 
   const scopeKey = tab === "library" ? "library" : tab === "batches" ? `batch:${selectedBatch ?? "all"}` : null;
+  const loadingTracks = loadedScope !== scopeKey;
 
   const loadState = useCallback(async () => {
     const s = await api<StateDTO>("/api/state");
@@ -63,7 +69,9 @@ function Shell() {
   }, []);
 
   const scopeRef = useRef(scopeKey);
-  scopeRef.current = scopeKey;
+  useEffect(() => {
+    scopeRef.current = scopeKey;
+  }, [scopeKey]);
 
   const loadTracks = useCallback(async () => {
     if (!scopeKey) return;
@@ -71,11 +79,13 @@ function Shell() {
     const res = await api<{ tracks: TrackDTO[] }>(url);
     if (scopeRef.current !== scopeKey) return; // область уже сменилась — ответ устарел
     setTracks(res.tracks);
-    setLoadingTracks(false);
+    setLoadedScope(scopeKey);
   }, [scopeKey, selectedBatch]);
 
   const loadTracksRef = useRef(loadTracks);
-  loadTracksRef.current = loadTracks;
+  useEffect(() => {
+    loadTracksRef.current = loadTracks;
+  }, [loadTracks]);
 
   const refresh = useCallback(async () => {
     try {
@@ -115,26 +125,32 @@ function Shell() {
   }, [loadState]);
 
   // Смена области (партия / библиотека) — перезагрузка списка.
+  // Старые данные не чистим: они относятся к прежнему срезу и просто не показываются
+  // (см. visibleTracks), а «загружается» выводится из loadedScope !== scopeKey.
   useEffect(() => {
     if (!scopeKey) return;
-    setLoadingTracks(true);
-    setTracks([]);
     loadTracks().catch((e) => setError(e instanceof Error ? e.message : "Ошибка загрузки"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey]);
 
   const engineKey = state ? `${state.engine.mode}:${state.engine.available}` : "";
-  const loadAccount = useCallback(async () => {
-    try {
-      const res = await api<{ account: FmusicAccount | null }>("/api/fmusic");
-      setAccount(res.account);
-    } catch {
-      /* не критично */
-    }
-  }, []);
+  // Кредиты подтягиваем, когда движок Flow Music доступен. setState — после await,
+  // чтобы не было каскадного рендера прямо из тела эффекта.
   useEffect(() => {
-    if (engineKey === "fmusic:true") void loadAccount();
-  }, [engineKey, loadAccount]);
+    if (engineKey !== "fmusic:true") return;
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await api<{ account: FmusicAccount | null }>("/api/fmusic");
+        if (alive) setAccount(res.account);
+      } catch {
+        /* не критично: кредиты просто не показываем */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [engineKey]);
 
   const credits = account?.ok ? (account.credits ?? null) : null;
 
@@ -263,6 +279,9 @@ function Shell() {
   );
 
   /* ---------- рендер ---------- */
+  // Показываем данные только того среза, который загружен сейчас: при переключении
+  // партии список не мигает старыми строками.
+  const visibleTracks = loadedScope === scopeKey ? tracks : [];
   const engine = state?.engine;
   const generating = state ? state.totals.generating : 0;
   const queued = state ? state.totals.queued : 0;
@@ -348,7 +367,7 @@ function Shell() {
             {tab === "batches" ? (
               <BatchesView
                 state={state}
-                tracks={tracks}
+                tracks={visibleTracks}
                 loading={loadingTracks}
                 selectedId={selectedBatch}
                 onSelect={setSelectedBatch}
@@ -357,11 +376,11 @@ function Shell() {
                 onDelete={deleteBatch}
               />
             ) : null}
-            {tab === "library" ? <LibraryView tracks={tracks} loading={loadingTracks} rootDir={state.settings.rootDir} /> : null}
+            {tab === "library" ? <LibraryView tracks={visibleTracks} loading={loadingTracks} rootDir={state.settings.rootDir} /> : null}
             {tab === "settings" ? <SettingsView state={state} onSave={saveSettings} onCreditsChange={(c) => setAccount((a) => ({ ...(a ?? { ok: true }), ok: true, credits: c }))} /> : null}
 
             {detail ? (
-              <TrackDetail track={tracks.find((x) => x.id === detail.id) ?? detail} onClose={() => setDetail(null)} onSave={saveDetail} />
+              <TrackDetail track={visibleTracks.find((x) => x.id === detail.id) ?? detail} onClose={() => setDetail(null)} onSave={saveDetail} />
             ) : null}
           </ActionsCtx.Provider>
         )}

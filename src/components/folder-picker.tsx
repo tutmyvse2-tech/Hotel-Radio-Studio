@@ -43,9 +43,26 @@ export function FolderPicker({
     [toast],
   );
 
+  // Первичное чтение папки. Запрос делаем прямо в эффекте: setLoading внутри load()
+  // выполнился бы синхронно и вызвал каскадный рендер.
   useEffect(() => {
-    void load(initial);
-  }, [initial, load]);
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await api<FsResp>(`/api/fs?path=${encodeURIComponent(initial)}`);
+        if (!alive) return;
+        setData(res);
+        setPathInput(res.path);
+      } catch (e) {
+        if (alive) toast(e instanceof Error ? e.message : "Ошибка чтения папки", "err");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [initial, toast]);
 
   const mkdir = async () => {
     if (!data || !newName.trim()) return;

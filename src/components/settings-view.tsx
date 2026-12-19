@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, FolderOpen, LogIn, RefreshCw, Save, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { STYLES, type StyleId } from "@/lib/catalog";
 import type { AppSettings, EngineInfo, FmusicAccount, StateDTO } from "@/lib/types";
 import { api } from "./api";
@@ -16,28 +16,26 @@ export function SettingsView({
   onCreditsChange: (c: number | null) => void;
 }) {
   const toast = useToast();
-  const [form, setForm] = useState<AppSettings>(state.settings);
-  const [dirty, setDirty] = useState(false);
+  // Несохранённые правки храним как наложение на настройки с сервера:
+  // форма всегда актуальна, setState в эффекте не нужен.
+  const [patch, setPatch] = useState<Partial<AppSettings>>({});
+  const view: AppSettings = { ...state.settings, ...patch };
+  const dirty = Object.keys(patch).length > 0;
   const [picker, setPicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [account, setAccount] = useState<FmusicAccount | null>(null);
   const [engine, setEngine] = useState<EngineInfo>(state.engine);
 
-  useEffect(() => {
-    if (!dirty) setForm(state.settings);
-  }, [state.settings, dirty]);
-
   const set = <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => {
-    setForm((f) => ({ ...f, [k]: v }));
-    setDirty(true);
+    setPatch((p) => ({ ...p, [k]: v }));
   };
 
-  const save = async (patch?: Partial<AppSettings>) => {
+  const save = async (extra?: Partial<AppSettings>) => {
     setSaving(true);
     try {
-      await onSave(patch ?? form);
-      setDirty(false);
+      await onSave(extra ?? view);
+      setPatch({});
       toast("Настройки сохранены");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Не удалось сохранить", "err");
@@ -69,7 +67,7 @@ export function SettingsView({
     }
   };
 
-  const shareSum = Object.values(form.styleShares).reduce((a, b) => a + b, 0) || 1;
+  const shareSum = Object.values(view.styleShares).reduce((a, b) => a + b, 0) || 1;
 
   return (
     <div className="grid gap-5 xl:grid-cols-2">
@@ -77,12 +75,12 @@ export function SettingsView({
         <h3 className="font-display text-xl font-semibold">Хранилище</h3>
         <Field label="Корневая папка для партий" hint="Каждая новая партия создаёт внутри отдельный каталог B###_дата_время, а плейлисты пишутся в подпапку playlists.">
           <div className="flex gap-2">
-            <input className="input mono" value={form.rootDir} onChange={(e) => set("rootDir", e.target.value)} />
+            <input className="input mono" value={view.rootDir} onChange={(e) => set("rootDir", e.target.value)} />
             <button className="btn" onClick={() => setPicker(true)}><FolderOpen size={15} /> Выбрать…</button>
           </div>
         </Field>
         <Field label="Формат аудио" hint="WAV ≈ 30 МБ на трек (2000 треков ≈ 60 ГБ), M4A ≈ 3 МБ. «both» сохраняет оба файла.">
-          <select className="select" value={form.format} onChange={(e) => set("format", e.target.value as AppSettings["format"])}>
+          <select className="select" value={view.format} onChange={(e) => set("format", e.target.value as AppSettings["format"])}>
             <option value="wav">WAV — без потерь (мастер)</option>
             <option value="m4a">M4A — компактный</option>
             <option value="both">WAV + M4A</option>
@@ -107,32 +105,32 @@ export function SettingsView({
         {engine.reason && !(engine.mode === "fmusic" && engine.available) ? <p className="text-xs text-amber-200/80">{engine.reason}</p> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Режим">
-            <select className="select" value={form.engine} onChange={(e) => set("engine", e.target.value as AppSettings["engine"])}>
+            <select className="select" value={view.engine} onChange={(e) => set("engine", e.target.value as AppSettings["engine"])}>
               <option value="auto">Авто (fmusic, иначе демо)</option>
               <option value="fmusic">Только fmusic</option>
               <option value="demo">Демо (синтез без кредитов)</option>
             </select>
           </Field>
           <Field label="Команда" hint="Например: fmusic · flowmusic · uvx --from flowmusic-cli fmusic">
-            <input className="input mono" value={form.fmusicCommand} onChange={(e) => set("fmusicCommand", e.target.value)} />
+            <input className="input mono" value={view.fmusicCommand} onChange={(e) => set("fmusicCommand", e.target.value)} />
           </Field>
           <Field label="Профиль аккаунта" hint="--profile, пусто = default">
-            <input className="input" value={form.profile} onChange={(e) => set("profile", e.target.value)} />
+            <input className="input" value={view.profile} onChange={(e) => set("profile", e.target.value)} />
           </Field>
           <Field label="Модель" hint="пусто = по умолчанию (Lyria 4). См. fmusic models">
-            <input className="input" value={form.model} onChange={(e) => set("model", e.target.value)} placeholder="Lyria 4 / Lyria 3.5" />
+            <input className="input" value={view.model} onChange={(e) => set("model", e.target.value)} placeholder="Lyria 4 / Lyria 3.5" />
           </Field>
           <Field label="Параллельных генераций" hint="1–6. Не злоупотребляйте: условия Flow Music запрещают спам.">
-            <input type="number" min={1} max={6} className="input" value={form.concurrency} onChange={(e) => set("concurrency", Number(e.target.value))} />
+            <input type="number" min={1} max={6} className="input" value={view.concurrency} onChange={(e) => set("concurrency", Number(e.target.value))} />
           </Field>
           <Field label="Таймаут одной генерации, сек">
-            <input type="number" min={60} className="input" value={form.timeoutSec} onChange={(e) => set("timeoutSec", Number(e.target.value))} />
+            <input type="number" min={60} className="input" value={view.timeoutSec} onChange={(e) => set("timeoutSec", Number(e.target.value))} />
           </Field>
           <Field label="Повторов при сетевой ошибке">
-            <input type="number" min={0} max={5} className="input" value={form.maxRetries} onChange={(e) => set("maxRetries", Number(e.target.value))} />
+            <input type="number" min={0} max={5} className="input" value={view.maxRetries} onChange={(e) => set("maxRetries", Number(e.target.value))} />
           </Field>
           <label className="flex cursor-pointer items-center gap-2 self-end pb-2 text-sm" title="--direct: промпт уходит модели как есть, без LLM-продюсера; название трека задаётся через --title">
-            <input type="checkbox" checked={form.direct} onChange={(e) => set("direct", e.target.checked)} />
+            <input type="checkbox" checked={view.direct} onChange={(e) => set("direct", e.target.checked)} />
             Режим --direct (промпт «как есть»)
           </label>
         </div>
@@ -168,19 +166,19 @@ export function SettingsView({
         <h3 className="font-display text-xl font-semibold">План и кредиты</h3>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Цель, композиций">
-            <input type="number" className="input" value={form.targetTotal} onChange={(e) => set("targetTotal", Number(e.target.value))} />
+            <input type="number" className="input" value={view.targetTotal} onChange={(e) => set("targetTotal", Number(e.target.value))} />
           </Field>
           <Field label="Кредитов в месяц">
-            <input type="number" className="input" value={form.creditsMonthly} onChange={(e) => set("creditsMonthly", Number(e.target.value))} />
+            <input type="number" className="input" value={view.creditsMonthly} onChange={(e) => set("creditsMonthly", Number(e.target.value))} />
           </Field>
           <Field label="Кредитов на трек" hint="уточняется по факту">
-            <input type="number" step="0.5" className="input" value={form.creditsPerTrack} onChange={(e) => set("creditsPerTrack", Number(e.target.value))} />
+            <input type="number" step="0.5" className="input" value={view.creditsPerTrack} onChange={(e) => set("creditsPerTrack", Number(e.target.value))} />
           </Field>
           <Field label="Ожидаемый брак, %">
-            <input type="number" className="input" value={Math.round(form.defectRate * 100)} onChange={(e) => set("defectRate", Number(e.target.value) / 100)} />
+            <input type="number" className="input" value={Math.round(view.defectRate * 100)} onChange={(e) => set("defectRate", Number(e.target.value) / 100)} />
           </Field>
           <Field label="Средняя длина трека, сек" hint="для оценки до первой генерации">
-            <input type="number" className="input" value={form.expectedDurationSec} onChange={(e) => set("expectedDurationSec", Number(e.target.value))} />
+            <input type="number" className="input" value={view.expectedDurationSec} onChange={(e) => set("expectedDurationSec", Number(e.target.value))} />
           </Field>
         </div>
       </section>
@@ -190,14 +188,14 @@ export function SettingsView({
         <p className="text-xs text-slate-500">Авто-режим партий добирает стили, отстающие от квоты. Значения нормируются к 100%.</p>
         <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
           {STYLES.map((s) => {
-            const v = form.styleShares[s.id as StyleId] ?? 0;
+            const v = view.styleShares[s.id as StyleId] ?? 0;
             return (
               <div key={s.id}>
                 <div className="mb-1 flex items-center justify-between text-sm">
                   <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />{s.ru}</span>
-                  <span className="tabular-nums text-slate-300">{Math.round((v / shareSum) * 100)}% · {Math.round((form.targetTotal * v) / shareSum)}</span>
+                  <span className="tabular-nums text-slate-300">{Math.round((v / shareSum) * 100)}% · {Math.round((view.targetTotal * v) / shareSum)}</span>
                 </div>
-                <input type="range" className="w-full" min={0} max={0.4} step={0.01} value={v} onChange={(e) => set("styleShares", { ...form.styleShares, [s.id]: Number(e.target.value) })} />
+                <input type="range" className="w-full" min={0} max={0.4} step={0.01} value={v} onChange={(e) => set("styleShares", { ...view.styleShares, [s.id]: Number(e.target.value) })} />
               </div>
             );
           })}
@@ -213,7 +211,7 @@ export function SettingsView({
 
       {picker ? (
         <FolderPicker
-          initial={form.rootDir}
+          initial={view.rootDir}
           onClose={() => setPicker(false)}
           onSelect={(dir) => {
             setPicker(false);

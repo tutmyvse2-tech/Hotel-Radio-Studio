@@ -1,5 +1,7 @@
 # Hotel Radio Studio
 
+[![ci](https://github.com/tutmyvse2-tech/Hotel-Radio-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/tutmyvse2-tech/Hotel-Radio-Studio/actions/workflows/ci.yml)
+
 Пакетная генерация музыки для отельного интернет-радио через **Flow Music** (Lyria, CLI [`flowmusic-cli` 0.2.0](https://pypi.org/project/flowmusic-cli/0.2.0/)) с прослушиванием, контролем брака, оценками 1–5, базой композиций и плейлистами по стилям.
 
 Стили: lounge · relax · chillout · downtempo · ambient · indie · lo-fi.
@@ -9,8 +11,8 @@
 ## Запуск
 
 ```bash
-npm install
-# .env: DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/app_db
+npm ci
+cp .env.example .env              # вписать DATABASE_URL
 npm run build && npm start        # таблицы создаются автоматически
 # (по желанию: npx drizzle-kit push)
 ```
@@ -55,3 +57,12 @@ fmusic --json generate "<prompt>" --instrumental --direct -n 1 --title "<Наз�
 
 > Flow Music / flowmusic-cli — неофициальный клиент. Соблюдайте условия сервиса, не запускайте чрезмерный параллелизм и проверьте права
 > на коммерческое использование сгенерированной музыки в условиях Google.
+
+## Документация
+
+* [docs/architecture.md](docs/architecture.md) — стек, API, схема базы, каталог партии, вызов `fmusic`, известные ограничения.
+* [docs/runbook.md](docs/runbook.md) — первый запуск, коды выхода `fmusic`, типовые ошибки, бэкап, чек-лист перед коммитом.
+
+## Лицензия
+
+Код — MIT ([LICENSE](LICENSE)). Сгенерированная музыка лицензией не покрывается: права определяются условиями Google Flow Music и тарифом владельца аккаунта.

@@ -61,15 +61,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [volume, setVolumeState] = useState(0.9);
   const [autoNext, setAutoNextState] = useState(true);
 
+  // Настройки плеера читаем из localStorage после первого рендера: так разметка
+  // не расходится с серверной при гидратации, а setState не вызывается синхронно
+  // из тела эффекта (каскадный рендер).
   useEffect(() => {
-    const sp = Number(localStorage.getItem("hr.speed"));
-    if (sp >= 0.5 && sp <= 3) {
-      speedRef.current = sp;
-      setSpeedState(sp);
-    }
-    const vol = localStorage.getItem("hr.volume");
-    if (vol !== null && Number(vol) >= 0 && Number(vol) <= 1) setVolumeState(Number(vol));
-    setAutoNextState(localStorage.getItem("hr.autonext") !== "0");
+    let alive = true;
+    void (async () => {
+      await Promise.resolve();
+      if (!alive) return;
+      const sp = Number(localStorage.getItem("hr.speed"));
+      if (sp >= 0.5 && sp <= 3) {
+        speedRef.current = sp;
+        setSpeedState(sp);
+      }
+      const vol = localStorage.getItem("hr.volume");
+      if (vol !== null && Number(vol) >= 0 && Number(vol) <= 1) setVolumeState(Number(vol));
+      setAutoNextState(localStorage.getItem("hr.autonext") !== "0");
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -220,8 +231,12 @@ export function PlayerBar() {
   const { time, duration } = usePlayerTime();
   const actions = useActions();
   const t = p.current;
+  // Актуальные значения для обработчиков клавиатуры: обновляем в эффекте,
+  // а не в теле рендера (нельзя читать/писать ref во время рендера).
   const ref = useRef({ p, actions });
-  ref.current = { p, actions };
+  useEffect(() => {
+    ref.current = { p, actions };
+  }, [p, actions]);
   const lastReason = useRef("clip");
 
   const rate = useCallback((n: number) => {

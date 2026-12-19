@@ -197,7 +197,11 @@ export function TrackBrowser({
   const [daypart, setDaypart] = useState("");
   const [minRating, setMinRating] = useState(0);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "number", dir: 1 });
-  const [limit, setLimit] = useState(150);
+  // Лимит показываемых строк хранится вместе с ключом фильтров: при их смене он
+  // сбрасывается сам, без setState из эффекта.
+  const [limitState, setLimitState] = useState<{ key: string; value: number }>({ key: "", value: 150 });
+  const filterKey = `${mode}|${status}|${style}|${zone}|${daypart}|${q}|${minRating}`;
+  const limit = limitState.key === filterKey ? limitState.value : 150;
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -246,10 +250,6 @@ export function TrackBrowser({
   useEffect(() => {
     setQueue(playable);
   }, [playable, setQueue]);
-
-  useEffect(() => {
-    setLimit(150);
-  }, [status, style, zone, daypart, q, minRating, mode]);
 
   const shown = visible.slice(0, limit);
   const firstReview = playable.find((t) => t.status === "review");
@@ -357,7 +357,7 @@ export function TrackBrowser({
         </div>
         {visible.length > limit ? (
           <div className="border-t border-white/10 p-3 text-center">
-            <button className="btn btn-sm" onClick={() => setLimit((l) => l + 200)}>
+            <button className="btn btn-sm" onClick={() => setLimitState({ key: filterKey, value: limit + 200 })}>
               Показать ещё 200 (всего {visible.length})
             </button>
           </div>

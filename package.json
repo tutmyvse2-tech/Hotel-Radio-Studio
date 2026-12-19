@@ -1,6 +1,11 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "hotel-radio-studio",
+  "version": "0.1.0",
   "private": true,
+  "description": "Пакетная генерация музыки для отельного интернет-радио через Flow Music (Lyria) и flowmusic-cli: прослушивание, оценки, база композиций, плейлисты.",
+  "engines": {
+    "node": ">=20.9"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
