@@ -35,6 +35,20 @@ export function activeCount(): number {
   return st().active.size;
 }
 
+/**
+ * Атомарный захват трека: статус меняется только если трек всё ещё `queued`.
+ * Отсюда `true` — трек наш, `false` — его уже забрал другой проход (или другой процесс).
+ * Без условия в WHERE два прохода могли бы генерировать один трек одновременно.
+ */
+export async function claimTrack(id: number): Promise<boolean> {
+  const claimed = await db
+    .update(tracks)
+    .set({ status: "generating", updatedAt: new Date() })
+    .where(and(eq(tracks.id, id), eq(tracks.status, "queued")))
+    .returning({ id: tracks.id });
+  return claimed.length > 0;
+}
+
 export function kick(): void {
   void tick().catch((e) => console.error("[runner]", e));
 }
@@ -65,12 +79,7 @@ async function tick(): Promise<void> {
         .orderBy(asc(tracks.number))
         .limit(free);
       for (const r of rows) {
-        const claimed = await db
-          .update(tracks)
-          .set({ status: "generating", updatedAt: new Date() })
-          .where(and(eq(tracks.id, r.id), eq(tracks.status, "queued")))
-          .returning({ id: tracks.id });
-        if (!claimed.length) continue;
+        if (!(await claimTrack(r.id))) continue;
         s.active.add(r.id);
         void runTrack(r.id)
           .catch(async (e: unknown) => {

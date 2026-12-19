@@ -19,6 +19,8 @@
  *   exit-N        — код N и JSON с error.exit_code = N
  *   json-N        — процесс завершился кодом 0, но JSON сообщает код N
  *   sleep         — спит --sleep-ms миллисекунд (для проверки таймаута)
+ *   slow:<ms>     — спит ms миллисекунд и отвечает успехом (для проверки параллелизма)
+ *   flaky:<n>     — первые n вызовов отвечают кодом 30, дальше успех (для повторов)
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -65,6 +67,28 @@ const m4a = () => put("take.m4a", Buffer.from("m4a"));
 const sidecar = () => put("take.json", JSON.stringify({ clip: "clip-1", note: "ok" }));
 const badSidecar = () => put("take.json", "{ not json");
 const okPayload = (files, duration) => ({ status: "ok", data: { clips: [{ id: "clip-1", duration_s: duration, files }] } });
+
+// Медленный успех: нужен, чтобы застать несколько треков в работе одновременно.
+if (mode.startsWith("slow:")) {
+  await new Promise((r) => setTimeout(r, Number(mode.split(":")[1] || 600)));
+  say(okPayload([wav(), m4a(), sidecar()], 180));
+  process.exit(0);
+}
+
+// Первые n вызовов — временная ошибка 30, дальше успех. Счётчик живёт в каталоге вывода,
+// то есть переживает перезапуски CLI между попытками.
+if (mode.startsWith("flaky:")) {
+  const limit = Number(mode.split(":")[1] || 1);
+  const counter = path.join(dir, "_try.txt");
+  const n = fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) + 1 : 1;
+  fs.writeFileSync(counter, String(n));
+  if (n <= limit) {
+    say({ status: "error", error: { detail: "model busy, попытка " + n, exit_code: 30 } });
+    process.exit(30);
+  }
+  say(okPayload([wav(), m4a(), sidecar()], 180));
+  process.exit(0);
+}
 
 switch (mode) {
   case "ok": say(okPayload([wav(), m4a(), sidecar()], 181.5)); process.exit(0);

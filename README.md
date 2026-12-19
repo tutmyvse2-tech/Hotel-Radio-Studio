@@ -10,6 +10,8 @@
 
 ## Запуск
 
+Подробная инструкция для локального запуска (база, `.env`, демо-режим, типичные ошибки) — [`docs/local-run.md`](docs/local-run.md).
+
 ```bash
 npm ci
 cp .env.example .env              # вписать DATABASE_URL
