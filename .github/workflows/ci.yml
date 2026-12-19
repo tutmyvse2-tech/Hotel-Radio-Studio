@@ -28,6 +28,9 @@ jobs:
       - name: Типы
         run: npm run typecheck
 
+      - name: Тесты
+        run: npm test
+
       - name: Сборка
         run: npm run build
 
