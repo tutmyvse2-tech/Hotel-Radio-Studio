@@ -13,6 +13,7 @@ import { synthDemoWav } from "./demo-audio";
 import { generateWithFmusic, getCredits, getEngine } from "./fmusic";
 import { audioDuration, ensureDir, moveFile, safeRmDir, trackBaseName } from "./files";
 import { writeBatchFiles, writeTrackMeta } from "./manifest";
+import { withRetries } from "./retry";
 import { getSettings } from "./settings";
 
 interface RunnerState {
@@ -144,11 +145,11 @@ async function runTrack(id: number): Promise<void> {
   } else {
     const tmpDir = path.join(batch.dirPath, ".tmp", row.code);
     ensureDir(tmpDir);
-    let res = await generateWithFmusic(settings, { prompt: row.prompt, title: row.title, vocal: row.vocal }, tmpDir);
-    for (let n = 0; !res.ok && res.retryable && n < settings.maxRetries; n++) {
-      await sleep(6000 * (n + 1));
-      res = await generateWithFmusic(settings, { prompt: row.prompt, title: row.title, vocal: row.vocal }, tmpDir);
-    }
+    // Политика повторов — в ./retry: тестируется без БД и без реального fmusic.
+    const { result: res } = await withRetries(
+      () => generateWithFmusic(settings, { prompt: row.prompt, title: row.title, vocal: row.vocal }, tmpDir),
+      settings.maxRetries,
+    );
     if (!res.ok) {
       outcome = { ok: false, message: res.message, fatal: res.fatal };
     } else {
@@ -167,7 +168,8 @@ async function runTrack(id: number): Promise<void> {
       }
       outcome = { ok: true, file: primary, durationSec: res.durationSec, clipId: res.clipId };
     }
-    safeRmDir(tmpDir);
+    // Удаляем только внутри каталога партии: защита от ошибки в пути.
+    safeRmDir(tmpDir, batch.dirPath);
   }
 
   if (!outcome.ok || !outcome.file) {

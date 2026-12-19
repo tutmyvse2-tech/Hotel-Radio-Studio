@@ -36,9 +36,24 @@ export function safeUnlink(p: string | null | undefined): void {
   }
 }
 
-export function safeRmDir(p: string): void {
+/**
+ * Удаляет каталог, не выходя за пределы `root` (если он передан).
+ *
+ * Без проверки достаточно одной ошибки в пути, чтобы рекурсивное удаление
+ * унесло чужую папку — например, весь корень музыки или домашний каталог.
+ * Отказываемся удалять сам `root` и всё, что лежит вне него.
+ */
+export function safeRmDir(p: string, root?: string): void {
+  if (!p) return;
+  const target = path.resolve(p);
+  if (root) {
+    const base = path.resolve(root);
+    const rel = path.relative(base, target);
+    const inside = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+    if (!inside) return;
+  }
   try {
-    fs.rmSync(p, { recursive: true, force: true });
+    fs.rmSync(target, { recursive: true, force: true });
   } catch {
     /* ignore */
   }
